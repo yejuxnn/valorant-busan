@@ -1,580 +1,318 @@
 
-const canvas = document.getElementById("game");
-const ctx = canvas.getContext("2d");
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VALORANT BUSAN</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#09121d;color:white;font-family:Arial;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;cursor:crosshair}
+#start{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(135deg,#071321,#163b55,#071321);text-align:center}
+h1{font-size:clamp(35px,7vw,70px);color:#40d9e8;letter-spacing:4px;text-shadow:0 0 25px #40d9e8}
+select,button{padding:14px 24px;margin:10px;background:#10283b;color:#40d9e8;border:1px solid #40d9e8;font-size:17px}
+button{background:#40d9e8;color:#071321;font-weight:bold;cursor:pointer}
+#hud{position:fixed;top:15px;left:15px;right:15px;display:flex;justify-content:space-between;pointer-events:none;gap:8px}
+.panel{background:#071321dd;border:1px solid #40d9e8;padding:12px;font-size:13px}
+#bottom{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#071321dd;border:1px solid #40d9e8;padding:12px;text-align:center;white-space:nowrap;font-size:13px;pointer-events:none}
+#notice{position:fixed;top:110px;left:50%;transform:translateX(-50%);color:#ffe69b;font-size:20px;font-weight:bold;text-shadow:0 2px 8px black;pointer-events:none}
+</style>
+</head>
+<body>
 
-function resize() {
-  canvas.width = innerWidth;
-  canvas.height = innerHeight;
-}
-resize();
-window.addEventListener("resize", resize);
+<div id="start">
+<h1>VALORANT : BUSAN</h1>
+<p>TACTICAL PROTOCOL // BUSAN</p>
+<p>부산을 배경으로 한 5대5 폭파 모드</p>
+<select id="mapSelect">
+<option value="GWANGALLI">MAP 01 - GWANGALLI</option>
+<option value="HAEUNDAE">MAP 02 - HAEUNDAE</option>
+<option value="BUSAN_PORT">MAP 03 - BUSAN PORT</option>
+</select>
+<button onclick="startGame()">게임 시작</button>
+<p>WASD 이동 / 마우스 사격 / SHIFT 대시 / E 설치 및 해체</p>
+</div>
 
-let running = false;
-let round = 1;
-let scoreA = 0;
-let scoreD = 0;
-let side = "ATTACK";
-let phase = "BUY";
-let timer = 100;
-let spikeTimer = 0;
-let planted = false;
-let planting = 0;
-let defusing = 0;
-let keys = {};
-let bullets = [];
-let lastTime = 0;
-let message = "공격팀 준비";
-let nextRoundTimer = 0;
+<div id="hud">
+<div class="panel">BUSAN PROTOCOL<br><span id="health">HP 100</span></div>
+<div class="panel">ROUND <span id="round">1</span><br>공격 <span id="scoreA">0</span> : <span id="scoreD">0</span> 수비</div>
+<div class="panel" id="mapName">GWANGALLI</div>
+</div>
 
-const player = {
-  x: 180, y: 350,
-  hp: 100,
-  speed: 3,
-  alive: true,
-  shootCooldown: 0,
-  dashCooldown: 0
+<div id="notice"></div>
+<canvas id="game"></canvas>
+<div id="bottom">WASD 이동 | CLICK 사격 | SHIFT 대시 | E 설치/해체</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+let W,H;
+function resize(){W=canvas.width=innerWidth;H=canvas.height=innerHeight}
+resize();window.addEventListener("resize",resize);
+
+const maps={
+GWANGALLI:{name:"GWANGALLI",a:[130,350],d:[W-140,350],site:[W*.62,H*.35,160,150],color:"#40d9e8",build:[[300,220,130,120],[500,500,140,100],[700,90,100,100],[W-300,400,140,120]]},
+HAEUNDAE:{name:"HAEUNDAE",a:[130,H-130],d:[W-140,130],site:[W*.65,H*.4,160,150],color:"#e6b75b",build:[[220,120,150,170],[430,350,170,120],[700,100,140,150],[W-300,450,150,130]]},
+BUSAN_PORT:{name:"BUSAN PORT",a:[130,350],d:[W-140,350],site:[W*.65,180,170,180],color:"#ff9b52",build:[[250,100,180,120],[250,420,180,120],[500,220,180,130],[750,450,180,120],[W-300,100,150,120]]}
 };
 
-let allies = [];
-let enemies = [];
+let map,player,allies=[],enemies=[],bullets=[];
+let keys={},mouse={x:0,y:0,down:false};
+let round=1,scoreA=0,scoreD=0,side="ATTACK";
+let phase="BUY",buyTime=5,roundTime=100;
+let planted=false,planting=0,defusing=0,spikeTime=45;
+let running=false,last=0,notice="",noticeTime=0;
+let nextTime=0;
 
-const site = {
-  x: 780,
-  y: 240,
-  w: 180,
-  h: 180
-};
-
-function createTeam() {
-  allies = [];
-  enemies = [];
-
-  // 플레이어를 포함한 공격팀 5명
-  for (let i = 0; i < 4; i++) {
-    allies.push({
-      x: 120 + i * 45,
-      y: 200 + i * 75,
-      hp: 100,
-      alive: true,
-      cooldown: Math.random() * 60,
-      type: "ALLY"
-    });
-  }
-
-  // 적 수비팀 5명
-  for (let i = 0; i < 5; i++) {
-    enemies.push({
-      x: 850 + Math.random() * 250,
-      y: 150 + i * 85,
-      hp: 100,
-      alive: true,
-      cooldown: Math.random() * 60,
-      type: "ENEMY"
-    });
-  }
-
-  if (side === "DEFEND") {
-    const oldAllies = allies;
-    allies = enemies;
-    enemies = oldAllies;
-
-    allies.forEach((b, i) => {
-      b.x = 850 + (i % 2) * 45;
-      b.y = 180 + i * 75;
-    });
-
-    enemies.forEach((b, i) => {
-      b.x = 120 + (i % 2) * 45;
-      b.y = 180 + i * 75;
-    });
-  }
-
-  allies.forEach(b => {
-    b.hp = 100;
-    b.alive = true;
-  });
-
-  enemies.forEach(b => {
-    b.hp = 100;
-    b.alive = true;
-  });
-
-  player.x = side === "ATTACK" ? 180 : 1050;
-  player.y = 350;
-  player.hp = 100;
-  player.alive = true;
-
-  bullets = [];
-  planted = false;
-  planting = 0;
-  defusing = 0;
-  spikeTimer = 0;
-  timer = 100;
-  phase = "BUY";
-
-  message = side === "ATTACK"
-    ? "공격팀: 스파이크를 설치하라!"
-    : "수비팀: 폭파 지점을 방어하라!";
+function startGame(){
+map=maps[document.getElementById("mapSelect").value];
+map.a=[130,350];map.d=[W-140,350];
+map.site=[W*.62,H*.35,160,150];
+document.getElementById("start").style.display="none";
+round=1;scoreA=0;scoreD=0;side="ATTACK";
+newRound();
+running=true;last=performance.now();
+requestAnimationFrame(loop);
 }
 
-function startGame() {
-  document.getElementById("start").style.display = "none";
-
-  round = 1;
-  scoreA = 0;
-  scoreD = 0;
-  side = "ATTACK";
-
-  createTeam();
-  running = true;
-  lastTime = performance.now();
-
-  requestAnimationFrame(loop);
+function makeBot(x,y,team){
+return{x,y,hp:100,alive:true,team,cd:Math.random()*50};
 }
 
-window.addEventListener("keydown", e => {
-  keys[e.key.toLowerCase()] = true;
+function newRound(){
+phase="BUY";buyTime=5;roundTime=100;
+planted=false;planting=0;defusing=0;spikeTime=45;
+bullets=[];
+const attack=side==="ATTACK"?map.a:map.d;
+const defend=side==="ATTACK"?map.d:map.a;
+player={x:attack[0],y:attack[1],hp:100,alive:true,cd:0,dash:0};
+allies=[];enemies=[];
+for(let i=0;i<4;i++)
+allies.push(makeBot(attack[0]+(i%2)*45,attack[1]+(i-1.5)*55,"ALLY"));
+for(let i=0;i<5;i++)
+enemies.push(makeBot(defend[0]+(i%2)*45,defend[1]+(i-2)*55,"ENEMY"));
+notice=side==="ATTACK"?"공격팀: A 사이트에 스파이크 설치!":"수비팀: 폭파 지점을 방어!";
+noticeTime=3;
+}
+
+window.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener("mousemove",e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+canvas.addEventListener("mousedown",()=>mouse.down=true);
+window.addEventListener("mouseup",()=>mouse.down=false);
+
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function alive(list){return list.filter(x=>x.alive)}
+
+function shoot(from,target,team){
+let a=Math.atan2(target.y-from.y,target.x-from.x);
+bullets.push({x:from.x,y:from.y,vx:Math.cos(a)*9,vy:Math.sin(a)*9,team,life:90});
+}
+
+function movePlayer(){
+if(!player.alive)return;
+let dx=(keys.d?1:0)-(keys.a?1:0);
+let dy=(keys.s?1:0)-(keys.w?1:0);
+let len=Math.hypot(dx,dy)||1;
+let speed=3;
+if(keys.shift&&player.dash<=0){player.dash=100;speed=9}
+if(player.dash>0){player.dash--;if(!keys.shift)speed=3}
+player.x=Math.max(15,Math.min(W-15,player.x+dx/len*speed));
+player.y=Math.max(65,Math.min(H-15,player.y+dy/len*speed));
+if(player.cd>0)player.cd--;
+if(mouse.down&&player.cd<=0){shoot(player,mouse,"PLAYER");player.cd=12}
+}
+
+function botAI(list,targets,team,dt){
+list.forEach(bot=>{
+if(!bot.alive)return;
+bot.cd-=dt*60;
+let candidates=targets.filter(t=>t.alive);
+if(team==="ENEMY"&&player.alive)candidates.push(player);
+if(!candidates.length)return;
+let target=candidates.reduce((a,b)=>dist(bot,a)<dist(bot,b)?a:b);
+let d=dist(bot,target);
+if(d>210){
+let a=Math.atan2(target.y-bot.y,target.x-bot.x);
+bot.x+=Math.cos(a)*65*dt;
+bot.y+=Math.sin(a)*65*dt;
+}
+if(d<520&&bot.cd<=0){
+shoot(bot,target,team);bot.cd=1.1+Math.random()*.8;
+}
 });
+}
 
-window.addEventListener("keyup", e => {
-  keys[e.key.toLowerCase()] = false;
+function updateBullets(dt){
+bullets.forEach(b=>{
+b.x+=b.vx*dt*60;b.y+=b.vy*dt*60;b.life-=dt*60;
+let targets=b.team==="ENEMY"?[player,...allies]:enemies;
+targets.forEach(t=>{
+if(t.alive&&dist(b,t)<19){
+t.hp-=b.team==="PLAYER"?50:35;
+b.life=0;
+if(t.hp<=0)t.alive=false;
+}
 });
-
-canvas.addEventListener("mousemove", e => {
-  const r = canvas.getBoundingClientRect();
-  mouse.x = e.clientX - r.left;
-  mouse.y = e.clientY - r.top;
 });
+bullets=bullets.filter(b=>b.life>0&&b.x>0&&b.x<W&&b.y>0&&b.y<H);
+}
 
-const mouse = {x: 0, y: 0, down: false};
+function finish(winner,text){
+if(phase==="END")return;
+phase="END";notice=text;noticeTime=3;
+if(winner==="ATTACK")scoreA++;else scoreD++;
+nextTime=3;
+}
 
-canvas.addEventListener("mousedown", () => {
-  mouse.down = true;
+function objective(dt){
+if(phase!=="FIGHT")return;
+roundTime-=dt;
+let [x,y,w,h]=map.site;
+if(side==="ATTACK"&&!planted){
+if(keys.e&&player.alive&&player.x>x&&player.x<x+w&&player.y>y&&player.y<y+h){
+planting+=dt;
+notice="스파이크 설치 중...";
+if(planting>=4){planted=true;planting=0;notice="스파이크 설치 완료!";noticeTime=3}
+}else planting=0;
+}
+if(planted){
+spikeTime-=dt;
+if(side==="DEFEND"&&keys.e&&player.alive&&player.x>x-65&&player.x<x+w+65&&player.y>y-65&&player.y<y+h+65){
+defusing+=dt;notice="스파이크 해체 중...";
+if(defusing>=5)finish("DEFEND","스파이크 해체 성공!");
+}else if(side==="DEFEND")defusing=0;
+if(spikeTime<=0)finish("ATTACK","스파이크 폭파 성공!");
+}
+if(!planted&&roundTime<=0)finish("DEFEND","시간 초과! 수비 승리");
+}
+
+function checkWin(){
+if(phase!=="FIGHT")return;
+let attackers=side==="ATTACK"?[player,...allies]:enemies;
+let defenders=side==="ATTACK"?enemies:[player,...allies];
+if(alive(attackers).length===0)finish("DEFEND","공격팀 전멸!");
+if(alive(defenders).length===0)finish("ATTACK",planted?"수비팀 전멸!":"수비팀 전멸!");
+}
+
+function drawMap(){
+ctx.fillStyle="#101d2b";ctx.fillRect(0,0,W,H);
+for(let i=0;i<W;i+=90){
+ctx.fillStyle="#20394b";
+ctx.fillRect(i,80,65,120+Math.sin(i)*25);
+}
+ctx.fillStyle="#263c4b";ctx.fillRect(0,H*.65,W,80);
+if(map.name==="GWANGALLI"){
+ctx.strokeStyle="#40d9e8";ctx.lineWidth=5;
+ctx.beginPath();ctx.moveTo(0,180);ctx.lineTo(W,180);ctx.stroke();
+ctx.fillStyle="#142f48";ctx.fillRect(0,185,W,50);
+}
+if(map.name==="HAEUNDAE"){
+ctx.fillStyle="#35495d";ctx.fillRect(0,0,W,H);
+ctx.strokeStyle="#e6b75b";ctx.lineWidth=5;
+ctx.beginPath();ctx.moveTo(0,H*.5);ctx.lineTo(W,H*.5);ctx.stroke();
+}
+if(map.name==="BUSAN PORT"){
+ctx.fillStyle="#172e38";ctx.fillRect(0,0,W,H);
+}
+map.build.forEach(b=>{
+ctx.fillStyle=map.name==="BUSAN PORT"?"#a66c43":"#344b5d";
+ctx.fillRect(...b);
+ctx.strokeStyle=map.color;ctx.lineWidth=2;ctx.strokeRect(...b);
 });
+let [x,y,w,h]=map.site;
+ctx.fillStyle="#ff465522";ctx.fillRect(x,y,w,h);
+ctx.strokeStyle="#ff5268";ctx.strokeRect(x,y,w,h);
+ctx.fillStyle="#ff6879";ctx.font="bold 24px Arial";
+ctx.fillText("A SITE",x+35,y+30);
+ctx.fillStyle=map.color;ctx.font="bold 18px Arial";
+ctx.fillText(map.name,25,35);
+}
 
-window.addEventListener("mouseup", () => {
-  mouse.down = false;
+function character(b,color){
+if(!b.alive)return;
+ctx.fillStyle=color;ctx.beginPath();ctx.arc(b.x,b.y,14,0,Math.PI*2);ctx.fill();
+ctx.fillStyle="white";ctx.fillRect(b.x-18,b.y-23,36,4);
+ctx.fillStyle="#40e69a";ctx.fillRect(b.x-18,b.y-23,36*Math.max(0,b.hp/100),4);
+}
+
+function minimap(){
+let mw=190,mh=120,mx=W-mw-20,my=90;
+ctx.fillStyle="#071321ee";ctx.fillRect(mx,my,mw,mh);
+ctx.strokeStyle=map.color;ctx.strokeRect(mx,my,mw,mh);
+let [x,y,w,h]=map.site;
+ctx.fillStyle="#ff5268";ctx.fillRect(mx+x/W*mw,my+y/H*mh,w/W*mw,h/H*mh);
+function dot(b,c){
+if(!b.alive)return;
+ctx.fillStyle=c;ctx.beginPath();
+ctx.arc(mx+b.x/W*mw,my+b.y/H*mh,3,0,Math.PI*2);ctx.fill();
+}
+allies.forEach(b=>dot(b,"#40d9e8"));
+enemies.forEach(b=>dot(b,"#ff5268"));
+dot(player,"white");
+}
+
+function draw(){
+drawMap();
+allies.forEach(b=>character(b,"#40d9e8"));
+enemies.forEach(b=>character(b,"#ff5268"));
+character(player,"white");
+bullets.forEach(b=>{
+ctx.fillStyle=b.team==="ENEMY"?"#ff5268":"#ffe69b";
+ctx.beginPath();ctx.arc(b.x,b.y,4,0,Math.PI*2);ctx.fill();
 });
-
-function distance(a, b) {
-  return Math.hypot(a.x - b.x, a.y - b.y);
+if(planted){
+let [x,y,w,h]=map.site;
+ctx.fillStyle="#ff4655";ctx.fillRect(x+w/2-12,y+h/2-12,24,24);
+}
+minimap();
 }
 
-function alive(list) {
-  return list.filter(b => b.alive);
+function hud(){
+document.getElementById("health").innerText="HP "+Math.max(0,player.hp);
+document.getElementById("round").innerText=round;
+document.getElementById("scoreA").innerText=scoreA;
+document.getElementById("scoreD").innerText=scoreD;
+document.getElementById("mapName").innerText=map.name+" | "+side;
+document.getElementById("notice").innerText=notice;
 }
 
-function movePlayer() {
-  if (!player.alive) return;
-
-  let dx = 0;
-  let dy = 0;
-
-  if (keys.w) dy--;
-  if (keys.s) dy++;
-  if (keys.a) dx--;
-  if (keys.d) dx++;
-
-  const len = Math.hypot(dx, dy) || 1;
-  let speed = player.speed;
-
-  if (keys.shift && player.dashCooldown <= 0) {
-    speed = 9;
-    player.dashCooldown = 100;
-  }
-
-  player.x += dx / len * speed;
-  player.y += dy / len * speed;
-
-  player.x = Math.max(20, Math.min(canvas.width - 20, player.x));
-  player.y = Math.max(60, Math.min(canvas.height - 20, player.y));
-
-  if (player.dashCooldown > 0) {
-    player.dashCooldown--;
-  }
-
-  if (player.shootCooldown > 0) {
-    player.shootCooldown--;
-  }
-
-  if (mouse.down && player.shootCooldown <= 0) {
-    shoot(player, mouse, "PLAYER");
-    player.shootCooldown = 12;
-  }
+function loop(now){
+if(!running)return;
+let dt=Math.min((now-last)/1000,.05);last=now;
+if(phase==="BUY"){
+buyTime-=dt;
+if(buyTime<=0){phase="FIGHT";notice="전투 시작!";noticeTime=2}
+}
+if(phase==="FIGHT"){
+movePlayer();
+botAI(allies,enemies,"ALLY",dt);
+botAI(enemies,allies,"ENEMY",dt);
+updateBullets(dt);
+objective(dt);
+checkWin();
+}
+if(phase==="END"){
+nextTime-=dt;
+if(nextTime<=0){
+round++;
+if(round>13||scoreA>=13||scoreD>=13){
+let result=scoreA>scoreD?"공격팀 최종 승리!":scoreD>scoreA?"수비팀 최종 승리!":"무승부!";
+alert(result+"\n공격 "+scoreA+" : "+scoreD+" 수비");
+round=1;scoreA=0;scoreD=0;side="ATTACK";
+}else if(round===6){
+side=side==="ATTACK"?"DEFEND":"ATTACK";
+}
+newRound();
+}
+}
+if(noticeTime>0)noticeTime-=dt;
+else if(phase==="FIGHT")notice=planted?"스파이크 폭파까지 "+Math.ceil(spikeTime)+"초":"남은 시간 "+Math.ceil(roundTime)+"초";
+draw();hud();
+requestAnimationFrame(loop);
 }
 
-function shoot(from, target, team) {
-  const angle = Math.atan2(
-    target.y - from.y,
-    target.x - from.x
-  );
-
-  bullets.push({
-    x: from.x,
-    y: from.y,
-    vx: Math.cos(angle) * 10,
-    vy: Math.sin(angle) * 10,
-    team,
-    life: 80
-  });
-}
-
-function botAI(list, targets, team) {
-  list.forEach(bot => {
-    if (!bot.alive) return;
-
-    bot.cooldown--;
-
-    const validTargets = targets.filter(t => t.alive);
-
-    if (team === "ENEMY" && player.alive) {
-      validTargets.push(player);
-    }
-
-    if (!validTargets.length) return;
-
-    let target = validTargets.reduce((a, b) =>
-      distance(bot, a) < distance(bot, b) ? a : b
-    );
-
-    const d = distance(bot, target);
-
-    // 이동
-    if (d > 230) {
-      const angle = Math.atan2(
-        target.y - bot.y,
-        target.x - bot.x
-      );
-
-      bot.x += Math.cos(angle) * 1.15;
-      bot.y += Math.sin(angle) * 1.15;
-    }
-
-    // 공격
-    if (d < 550 && bot.cooldown <= 0) {
-      shoot(bot, target, team);
-      bot.cooldown = 65 + Math.random() * 45;
-    }
-  });
-}
-
-function updateBullets() {
-  bullets.forEach(b => {
-    b.x += b.vx;
-    b.y += b.vy;
-    b.life--;
-
-    if (b.team === "PLAYER" || b.team === "ALLY") {
-      enemies.forEach(target => {
-        if (
-          target.alive &&
-          distance(b, target) < 18
-        ) {
-          target.hp -= b.team === "PLAYER" ? 50 : 35;
-          b.life = 0;
-
-          if (target.hp <= 0) target.alive = false;
-        }
-      });
-    }
-
-    if (b.team === "ENEMY") {
-      if (
-        player.alive &&
-        distance(b, player) < 18
-      ) {
-        player.hp -= 20;
-        b.life = 0;
-
-        if (player.hp <= 0) player.alive = false;
-      }
-
-      allies.forEach(target => {
-        if (
-          target.alive &&
-          distance(b, target) < 18
-        ) {
-          target.hp -= 35;
-          b.life = 0;
-
-          if (target.hp <= 0) target.alive = false;
-        }
-      });
-    }
-  });
-
-  bullets = bullets.filter(b =>
-    b.life > 0 &&
-    b.x >= 0 && b.x <= canvas.width &&
-    b.y >= 0 && b.y <= canvas.height
-  );
-}
-
-function updateObjective() {
-  if (phase !== "FIGHT") return;
-
-  timer -= 1 / 60;
-
-  if (side === "ATTACK" && !planted) {
-    if (
-      keys.e &&
-      player.alive &&
-      player.x > site.x &&
-      player.x < site.x + site.w &&
-      player.y > site.y &&
-      player.y < site.y + site.h
-    ) {
-      planting += 1 / 60;
-      message = "스파이크 설치 중...";
-
-      if (planting >= 4) {
-        planted = true;
-        spikeTimer = 45;
-        planting = 0;
-        message = "스파이크 설치 완료!";
-      }
-    } else {
-      planting = 0;
-    }
-  }
-
-  if (planted) {
-    spikeTimer -= 1 / 60;
-
-    if (
-      side === "DEFEND" &&
-      keys.e &&
-      player.alive &&
-      player.x > site.x - 60 &&
-      player.x < site.x + site.w + 60 &&
-      player.y > site.y - 60 &&
-      player.y < site.y + site.h + 60
-    ) {
-      defusing += 1 / 60;
-      message = "스파이크 해체 중...";
-
-      if (defusing >= 5) {
-        endRound("DEFEND", "스파이크 해체 성공!");
-      }
-    } else {
-      if (side === "DEFEND") defusing = 0;
-    }
-
-    if (spikeTimer <= 0) {
-      endRound("ATTACK", "스파이크 폭파 성공!");
-    }
-  }
-
-  if (!planted && timer <= 0) {
-    endRound("DEFEND", "시간 초과! 수비팀 승리");
-  }
-}
-
-function endRound(winner, text) {
-  if (phase === "END") return;
-
-  phase = "END";
-  message = text;
-
-  if (winner === "ATTACK") scoreA++;
-  else scoreD++;
-
-  nextRoundTimer = 3;
-}
-
-function checkRound() {
-  if (phase === "END") {
-    nextRoundTimer -= 1 / 60;
-
-    if (nextRoundTimer <= 0) {
-      round++;
-
-      if (round > 13) {
-        const result =
-          scoreA > scoreD ? "공격팀 최종 승리!" :
-          scoreD > scoreA ? "수비팀 최종 승리!" :
-          "무승부!";
-
-        alert(result + "\n공격 " + scoreA + " : " + scoreD + " 수비");
-        round = 1;
-        scoreA = 0;
-        scoreD = 0;
-      }
-
-      if (round === 6) {
-        side = side === "ATTACK" ? "DEFEND" : "ATTACK";
-      }
-
-      createTeam();
-    }
-
-    return;
-  }
-
-  const attackers = side === "ATTACK"
-    ? [player, ...allies]
-    : enemies;
-
-  const defenders = side === "ATTACK"
-    ? enemies
-    : [player, ...allies];
-
-  if (alive(attackers).length === 0) {
-    endRound("DEFEND", "공격팀 전멸!");
-  }
-
-  if (alive(defenders).length === 0) {
-    if (planted) {
-      endRound("ATTACK", "수비팀 전멸! 폭파 대기");
-    } else {
-      endRound("ATTACK", "수비팀 전멸!");
-    }
-  }
-}
-
-function drawMap() {
-  ctx.fillStyle = "#101d2b";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // 부산 야간 도시
-  for (let i = 0; i < canvas.width; i += 100) {
-    ctx.fillStyle = "#20394b";
-    ctx.fillRect(i, 90, 65, 100 + Math.sin(i) * 35);
-  }
-
-  // 광안대교
-  ctx.strokeStyle = "#40d9e8";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(0, 170);
-  ctx.lineTo(canvas.width, 170);
-  ctx.stroke();
-
-  // 도로
-  ctx.fillStyle = "#263a4a";
-  ctx.fillRect(0, 400, canvas.width, 100);
-
-  // 건물
-  const buildings = [
-    [320, 230, 130, 120],
-    [520, 530, 140, 100],
-    [700, 80, 100, 100],
-    [1080, 350, 150, 120]
-  ];
-
-  buildings.forEach(b => {
-    ctx.fillStyle = "#344b5d";
-    ctx.fillRect(...b);
-
-    ctx.strokeStyle = "#40d9e8";
-    ctx.strokeRect(...b);
-  });
-
-  // A 폭파 지점
-  ctx.fillStyle = "rgba(255,70,80,.13)";
-  ctx.fillRect(site.x, site.y, site.w, site.h);
-
-  ctx.strokeStyle = "#ff5868";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(site.x, site.y, site.w, site.h);
-
-  ctx.fillStyle = "#ff6879";
-  ctx.font = "bold 26px Arial";
-  ctx.fillText("A SITE", site.x + 45, site.y + 35);
-}
-
-function drawCharacter(b, color) {
-  if (!b.alive) return;
-
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(b.x, b.y, 15, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(b.x - 20, b.y - 25, 40, 5);
-
-  ctx.fillStyle = "#42e69a";
-  ctx.fillRect(
-    b.x - 20,
-    b.y - 25,
-    40 * Math.max(0, b.hp / 100),
-    5
-  );
-}
-
-function drawGame() {
-  drawMap();
-
-  allies.forEach(b => drawCharacter(b, "#40d9e8"));
-  enemies.forEach(b => drawCharacter(b, "#ff5268"));
-
-  drawCharacter(player, "#ffffff");
-
-  bullets.forEach(b => {
-    ctx.fillStyle = b.team === "ENEMY"
-      ? "#ff5268" : "#ffe69b";
-
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
-    ctx.fill();
-  });
-
-  if (planted) {
-    ctx.fillStyle = "#ff4655";
-    ctx.fillRect(site.x + 70, site.y + 70, 35, 35);
-
-    ctx.fillStyle = "white";
-    ctx.font = "bold 17px Arial";
-    ctx.fillText("SPIKE", site.x + 65, site.y + 60);
-  }
-}
-
-function updateHUD() {
-  document.getElementById("health").innerText =
-    "HP : " + Math.max(0, player.hp);
-
-  document.getElementById("round").innerText = round;
-
-  document.getElementById("score").innerText =
-    scoreA + " : " + scoreD;
-
-  document.getElementById("status").innerText =
-    side + " | " + message +
-    " | " + alive(enemies).length + "명 적 생존";
-}
-
-function loop(now) {
-  if (!running) return;
-
-  const dt = Math.min((now - lastTime) / 1000, 0.05);
-  lastTime = now;
-
-  if (phase === "BUY") {
-    timer -= dt;
-
-    if (timer <= 0) {
-      phase = "FIGHT";
-      timer = 100;
-      message = "전투 시작!";
-    }
-  }
-
-  if (phase === "FIGHT") {
-    movePlayer();
-    botAI(allies, enemies, "ALLY");
-    botAI(enemies, allies, "ENEMY");
-    updateBullets();
-    updateObjective();
-  }
-
-  checkRound();
-  drawGame();
-  updateHUD();
-
-  requestAnimationFrame(loop);
-}
-
-// 시작 전 안내
-document.getElementById("status").innerText =
-  "WASD 이동 | 클릭 공격 | E 설치 및 해체";
+</script>
+</body>
+</html>
