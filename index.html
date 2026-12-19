@@ -8,246 +8,446 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#09121d;color:white;font-family:Arial;overflow:hidden}
-canvas{display:block;width:100vw;height:100vh;cursor:crosshair}
-#start{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(135deg,#071321,#163b55,#071321);text-align:center}
-h1{font-size:clamp(35px,7vw,70px);color:#40d9e8;letter-spacing:4px;text-shadow:0 0 25px #40d9e8}
-select,button{padding:14px 24px;margin:10px;background:#10283b;color:#40d9e8;border:1px solid #40d9e8;font-size:17px}
+canvas{display:block;width:100vw;height:100vh}
+#start,#result{
+position:fixed;inset:0;z-index:10;
+display:flex;flex-direction:column;
+align-items:center;justify-content:center;
+background:linear-gradient(135deg,#071321,#163b55,#071321);
+text-align:center
+}
+h1{font-size:clamp(35px,7vw,75px);color:#40d9e8;letter-spacing:4px}
+p{color:#c4dce8}
+button,select{
+padding:14px 25px;margin:10px;
+background:#10283b;color:#40d9e8;
+border:1px solid #40d9e8;font-size:17px
+}
 button{background:#40d9e8;color:#071321;font-weight:bold;cursor:pointer}
-#hud{position:fixed;top:15px;left:15px;right:15px;display:flex;justify-content:space-between;pointer-events:none;gap:8px}
-.panel{background:#071321dd;border:1px solid #40d9e8;padding:12px;font-size:13px}
-#bottom{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#071321dd;border:1px solid #40d9e8;padding:12px;text-align:center;white-space:nowrap;font-size:13px;pointer-events:none}
-#notice{position:fixed;top:110px;left:50%;transform:translateX(-50%);color:#ffe69b;font-size:20px;font-weight:bold;text-shadow:0 2px 8px black;pointer-events:none}
+#hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.panel{background:#071321dd;border:1px solid #40d9e8;padding:10px;font-size:13px}
+#notice{position:fixed;top:90px;width:100%;text-align:center;color:#ffe69b;font-size:20px;font-weight:bold;pointer-events:none}
+#bottom{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#071321dd;padding:12px;border:1px solid #40d9e8;white-space:nowrap;font-size:12px;pointer-events:none}
+#result{display:none}
 </style>
 </head>
 <body>
 
 <div id="start">
 <h1>VALORANT : BUSAN</h1>
-<p>TACTICAL PROTOCOL // BUSAN</p>
-<p>부산을 배경으로 한 5대5 폭파 모드</p>
+<p>BUSAN TACTICAL PROTOCOL</p>
+<p>5 VS 5 SPIKE MODE</p>
 <select id="mapSelect">
 <option value="GWANGALLI">MAP 01 - GWANGALLI</option>
 <option value="HAEUNDAE">MAP 02 - HAEUNDAE</option>
 <option value="BUSAN_PORT">MAP 03 - BUSAN PORT</option>
 </select>
-<button onclick="startGame()">게임 시작</button>
-<p>WASD 이동 / 마우스 사격 / SHIFT 대시 / E 설치 및 해체</p>
+<button onclick="startGame()">GAME START</button>
+<p>WASD 이동 | 마우스 사격 | SHIFT 대시 | E 설치/해체</p>
 </div>
 
 <div id="hud">
 <div class="panel">BUSAN PROTOCOL<br><span id="health">HP 100</span></div>
-<div class="panel">ROUND <span id="round">1</span><br>공격 <span id="scoreA">0</span> : <span id="scoreD">0</span> 수비</div>
+<div class="panel">ROUND <span id="round">1</span><br><span id="score">0 : 0</span></div>
 <div class="panel" id="mapName">GWANGALLI</div>
 </div>
 
 <div id="notice"></div>
 <canvas id="game"></canvas>
-<div id="bottom">WASD 이동 | CLICK 사격 | SHIFT 대시 | E 설치/해체</div>
+<div id="bottom">WASD MOVE | CLICK SHOOT | SHIFT DASH | E SPIKE</div>
+
+<div id="result">
+<h1 id="resultTitle">VICTORY</h1>
+<p id="resultScore"></p>
+<button onclick="restartGame()">다시 시작</button>
+</div>
 
 <script>
 const canvas=document.getElementById("game");
 const ctx=canvas.getContext("2d");
 let W,H;
-function resize(){W=canvas.width=innerWidth;H=canvas.height=innerHeight}
-resize();window.addEventListener("resize",resize);
+
+function resize(){
+W=canvas.width=innerWidth;
+H=canvas.height=innerHeight;
+}
+resize();
+window.addEventListener("resize",resize);
+
+let keys={};
+let mouse={x:0,y:0,down:false};
+let player,allies=[],enemies=[],bullets=[];
+let map,site;
+let running=false;
+let round=1,scoreA=0,scoreD=0;
+let side="ATTACK";
+let phase="BUY";
+let buyTime=5,roundTime=100;
+let planted=false,planting=0,defusing=0,spikeTime=45;
+let last=0,nextTime=0;
+let notice="";
 
 const maps={
-GWANGALLI:{name:"GWANGALLI",a:[130,350],d:[W-140,350],site:[W*.62,H*.35,160,150],color:"#40d9e8",build:[[300,220,130,120],[500,500,140,100],[700,90,100,100],[W-300,400,140,120]]},
-HAEUNDAE:{name:"HAEUNDAE",a:[130,H-130],d:[W-140,130],site:[W*.65,H*.4,160,150],color:"#e6b75b",build:[[220,120,150,170],[430,350,170,120],[700,100,140,150],[W-300,450,150,130]]},
-BUSAN_PORT:{name:"BUSAN PORT",a:[130,350],d:[W-140,350],site:[W*.65,180,170,180],color:"#ff9b52",build:[[250,100,180,120],[250,420,180,120],[500,220,180,130],[750,450,180,120],[W-300,100,150,120]]}
+GWANGALLI:{
+name:"GWANGALLI",color:"#40d9e8",
+build:[[300,220,130,120],[500,500,140,100],[700,90,100,100]],
+site:[0.62,0.35,160,150]
+},
+HAEUNDAE:{
+name:"HAEUNDAE",color:"#e6b75b",
+build:[[220,120,150,170],[430,350,170,120],[700,100,140,150]],
+site:[0.65,0.4,160,150]
+},
+BUSAN_PORT:{
+name:"BUSAN PORT",color:"#ff9b52",
+build:[[250,100,180,120],[250,420,180,120],[500,220,180,130],[750,450,180,120]],
+site:[0.65,0.2,170,180]
+}
 };
 
-let map,player,allies=[],enemies=[],bullets=[];
-let keys={},mouse={x:0,y:0,down:false};
-let round=1,scoreA=0,scoreD=0,side="ATTACK";
-let phase="BUY",buyTime=5,roundTime=100;
-let planted=false,planting=0,defusing=0,spikeTime=45;
-let running=false,last=0,notice="",noticeTime=0;
-let nextTime=0;
+function makeBot(x,y,team){
+return{x,y,hp:100,alive:true,team,cd:Math.random()};
+}
 
 function startGame(){
-map=maps[document.getElementById("mapSelect").value];
-map.a=[130,350];map.d=[W-140,350];
-map.site=[W*.62,H*.35,160,150];
 document.getElementById("start").style.display="none";
+document.getElementById("result").style.display="none";
+map=maps[document.getElementById("mapSelect").value];
+site={
+x:W*map.site[0],
+y:H*map.site[1],
+w:map.site[2],
+h:map.site[3]
+};
 round=1;scoreA=0;scoreD=0;side="ATTACK";
 newRound();
-running=true;last=performance.now();
+running=true;
+last=performance.now();
 requestAnimationFrame(loop);
 }
 
-function makeBot(x,y,team){
-return{x,y,hp:100,alive:true,team,cd:Math.random()*50};
+function restartGame(){
+document.getElementById("result").style.display="none";
+document.getElementById("start").style.display="flex";
+running=false;
 }
 
 function newRound(){
-phase="BUY";buyTime=5;roundTime=100;
-planted=false;planting=0;defusing=0;spikeTime=45;
+phase="BUY";
+buyTime=5;
+roundTime=100;
+planted=false;
+planting=0;
+defusing=0;
+spikeTime=45;
 bullets=[];
-const attack=side==="ATTACK"?map.a:map.d;
-const defend=side==="ATTACK"?map.d:map.a;
-player={x:attack[0],y:attack[1],hp:100,alive:true,cd:0,dash:0};
-allies=[];enemies=[];
-for(let i=0;i<4;i++)
-allies.push(makeBot(attack[0]+(i%2)*45,attack[1]+(i-1.5)*55,"ALLY"));
-for(let i=0;i<5;i++)
-enemies.push(makeBot(defend[0]+(i%2)*45,defend[1]+(i-2)*55,"ENEMY"));
-notice=side==="ATTACK"?"공격팀: A 사이트에 스파이크 설치!":"수비팀: 폭파 지점을 방어!";
-noticeTime=3;
+
+let attack=side==="ATTACK"?[130,H/2]:[W-130,H/2];
+let defend=side==="ATTACK"?[W-130,H/2]:[130,H/2];
+
+player={
+x:attack[0],y:attack[1],hp:100,
+alive:true,cd:0,dash:0
+};
+
+allies=[];
+enemies=[];
+
+for(let i=0;i<4;i++){
+allies.push(makeBot(
+attack[0]+(i%2)*40,
+attack[1]+(i-1.5)*55,
+"ALLY"
+));
 }
 
-window.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
-window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
-canvas.addEventListener("mousemove",e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+for(let i=0;i<5;i++){
+enemies.push(makeBot(
+defend[0]+(i%2)*40,
+defend[1]+(i-2)*55,
+"ENEMY"
+));
+}
+
+notice=side==="ATTACK"?
+"공격팀: A 사이트를 점령하라!":
+"수비팀: 폭파 지점을 방어하라!";
+}
+
+window.addEventListener("keydown",e=>{
+keys[e.key.toLowerCase()]=true;
+});
+window.addEventListener("keyup",e=>{
+keys[e.key.toLowerCase()]=false;
+});
+
+canvas.addEventListener("mousemove",e=>{
+mouse.x=e.clientX;
+mouse.y=e.clientY;
+});
 canvas.addEventListener("mousedown",()=>mouse.down=true);
 window.addEventListener("mouseup",()=>mouse.down=false);
 
-function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
-function alive(list){return list.filter(x=>x.alive)}
-
-function shoot(from,target,team){
-let a=Math.atan2(target.y-from.y,target.x-from.x);
-bullets.push({x:from.x,y:from.y,vx:Math.cos(a)*9,vy:Math.sin(a)*9,team,life:90});
+function distance(a,b){
+return Math.hypot(a.x-b.x,a.y-b.y);
 }
 
-function movePlayer(){
+function alive(list){
+return list.filter(x=>x.alive);
+}
+
+function shoot(from,target,team){
+let angle=Math.atan2(target.y-from.y,target.x-from.x);
+bullets.push({
+x:from.x,y:from.y,
+vx:Math.cos(angle)*650,
+vy:Math.sin(angle)*650,
+team,life:1.5
+});
+}
+
+function movePlayer(dt){
 if(!player.alive)return;
+
 let dx=(keys.d?1:0)-(keys.a?1:0);
 let dy=(keys.s?1:0)-(keys.w?1:0);
 let len=Math.hypot(dx,dy)||1;
-let speed=3;
-if(keys.shift&&player.dash<=0){player.dash=100;speed=9}
-if(player.dash>0){player.dash--;if(!keys.shift)speed=3}
-player.x=Math.max(15,Math.min(W-15,player.x+dx/len*speed));
-player.y=Math.max(65,Math.min(H-15,player.y+dy/len*speed));
-if(player.cd>0)player.cd--;
-if(mouse.down&&player.cd<=0){shoot(player,mouse,"PLAYER");player.cd=12}
+let speed=230;
+
+if(keys.shift&&player.dash<=0){
+player.dash=.45;
+}
+if(player.dash>0){
+player.dash-=dt;
+speed=550;
+}
+
+player.x+=dx/len*speed*dt;
+player.y+=dy/len*speed*dt;
+
+player.x=Math.max(15,Math.min(W-15,player.x));
+player.y=Math.max(60,Math.min(H-15,player.y));
+
+player.cd=Math.max(0,player.cd-dt);
+
+if(mouse.down&&player.cd<=0){
+shoot(player,mouse,"PLAYER");
+player.cd=.18;
+}
 }
 
 function botAI(list,targets,team,dt){
 list.forEach(bot=>{
 if(!bot.alive)return;
-bot.cd-=dt*60;
-let candidates=targets.filter(t=>t.alive);
-if(team==="ENEMY"&&player.alive)candidates.push(player);
-if(!candidates.length)return;
-let target=candidates.reduce((a,b)=>dist(bot,a)<dist(bot,b)?a:b);
-let d=dist(bot,target);
+
+bot.cd-=dt;
+let choices=targets.filter(t=>t.alive);
+
+if(team==="ENEMY"&&player.alive){
+choices.push(player);
+}
+
+if(!choices.length)return;
+
+let target=choices.reduce((a,b)=>
+distance(bot,a)<distance(bot,b)?a:b
+);
+
+let d=distance(bot,target);
+
 if(d>210){
 let a=Math.atan2(target.y-bot.y,target.x-bot.x);
-bot.x+=Math.cos(a)*65*dt;
-bot.y+=Math.sin(a)*65*dt;
+bot.x+=Math.cos(a)*90*dt;
+bot.y+=Math.sin(a)*90*dt;
 }
-if(d<520&&bot.cd<=0){
-shoot(bot,target,team);bot.cd=1.1+Math.random()*.8;
+
+if(d<500&&bot.cd<=0){
+shoot(bot,target,team);
+bot.cd=1+Math.random();
 }
 });
 }
 
 function updateBullets(dt){
 bullets.forEach(b=>{
-b.x+=b.vx*dt*60;b.y+=b.vy*dt*60;b.life-=dt*60;
-let targets=b.team==="ENEMY"?[player,...allies]:enemies;
+b.x+=b.vx*dt;
+b.y+=b.vy*dt;
+b.life-=dt;
+
+let targets=b.team==="ENEMY"?
+[player,...allies]:enemies;
+
 targets.forEach(t=>{
-if(t.alive&&dist(b,t)<19){
+if(t.alive&&distance(b,t)<19){
 t.hp-=b.team==="PLAYER"?50:35;
 b.life=0;
 if(t.hp<=0)t.alive=false;
 }
 });
 });
-bullets=bullets.filter(b=>b.life>0&&b.x>0&&b.x<W&&b.y>0&&b.y<H);
+
+bullets=bullets.filter(b=>b.life>0);
 }
 
 function finish(winner,text){
 if(phase==="END")return;
-phase="END";notice=text;noticeTime=3;
-if(winner==="ATTACK")scoreA++;else scoreD++;
+phase="END";
+notice=text;
+if(winner==="ATTACK")scoreA++;
+else scoreD++;
 nextTime=3;
 }
 
 function objective(dt){
 if(phase!=="FIGHT")return;
+
 roundTime-=dt;
-let [x,y,w,h]=map.site;
+
 if(side==="ATTACK"&&!planted){
-if(keys.e&&player.alive&&player.x>x&&player.x<x+w&&player.y>y&&player.y<y+h){
+if(keys.e&&player.alive&&
+player.x>site.x&&player.x<site.x+site.w&&
+player.y>site.y&&player.y<site.y+site.h){
 planting+=dt;
 notice="스파이크 설치 중...";
-if(planting>=4){planted=true;planting=0;notice="스파이크 설치 완료!";noticeTime=3}
+if(planting>=4){
+planted=true;
+planting=0;
+notice="스파이크 설치 완료!";
+}
 }else planting=0;
 }
+
 if(planted){
 spikeTime-=dt;
-if(side==="DEFEND"&&keys.e&&player.alive&&player.x>x-65&&player.x<x+w+65&&player.y>y-65&&player.y<y+h+65){
-defusing+=dt;notice="스파이크 해체 중...";
-if(defusing>=5)finish("DEFEND","스파이크 해체 성공!");
+
+if(side==="DEFEND"&&keys.e&&player.alive&&
+player.x>site.x-65&&player.x<site.x+site.w+65&&
+player.y>site.y-65&&player.y<site.y+site.h+65){
+defusing+=dt;
+notice="스파이크 해체 중...";
+if(defusing>=5)finish("DEFEND","해체 성공!");
 }else if(side==="DEFEND")defusing=0;
+
 if(spikeTime<=0)finish("ATTACK","스파이크 폭파 성공!");
 }
-if(!planted&&roundTime<=0)finish("DEFEND","시간 초과! 수비 승리");
+
+if(!planted&&roundTime<=0){
+finish("DEFEND","시간 초과! 수비 승리");
+}
 }
 
 function checkWin(){
 if(phase!=="FIGHT")return;
+
 let attackers=side==="ATTACK"?[player,...allies]:enemies;
 let defenders=side==="ATTACK"?enemies:[player,...allies];
-if(alive(attackers).length===0)finish("DEFEND","공격팀 전멸!");
-if(alive(defenders).length===0)finish("ATTACK",planted?"수비팀 전멸!":"수비팀 전멸!");
+
+if(alive(attackers).length===0){
+finish("DEFEND","공격팀 전멸!");
+}
+if(alive(defenders).length===0){
+finish("ATTACK","수비팀 전멸!");
+}
 }
 
 function drawMap(){
-ctx.fillStyle="#101d2b";ctx.fillRect(0,0,W,H);
+ctx.fillStyle="#101d2b";
+ctx.fillRect(0,0,W,H);
+
 for(let i=0;i<W;i+=90){
 ctx.fillStyle="#20394b";
 ctx.fillRect(i,80,65,120+Math.sin(i)*25);
 }
-ctx.fillStyle="#263c4b";ctx.fillRect(0,H*.65,W,80);
+
 if(map.name==="GWANGALLI"){
-ctx.strokeStyle="#40d9e8";ctx.lineWidth=5;
-ctx.beginPath();ctx.moveTo(0,180);ctx.lineTo(W,180);ctx.stroke();
-ctx.fillStyle="#142f48";ctx.fillRect(0,185,W,50);
+ctx.fillStyle="#173a55";
+ctx.fillRect(0,165,W,65);
+ctx.strokeStyle="#40d9e8";
+ctx.lineWidth=4;
+ctx.beginPath();
+ctx.moveTo(0,180);
+ctx.lineTo(W,180);
+ctx.stroke();
+ctx.fillStyle="#b8a47d";
+ctx.fillRect(0,H-70,W,70);
 }
+
 if(map.name==="HAEUNDAE"){
-ctx.fillStyle="#35495d";ctx.fillRect(0,0,W,H);
-ctx.strokeStyle="#e6b75b";ctx.lineWidth=5;
-ctx.beginPath();ctx.moveTo(0,H*.5);ctx.lineTo(W,H*.5);ctx.stroke();
+ctx.fillStyle="#283a50";
+ctx.fillRect(0,0,W,H);
+ctx.strokeStyle="#e6b75b";
+ctx.lineWidth=5;
+ctx.beginPath();
+ctx.moveTo(0,H/2);
+ctx.lineTo(W,H/2);
+ctx.stroke();
 }
-if(map.name==="BUSAN PORT"){
-ctx.fillStyle="#172e38";ctx.fillRect(0,0,W,H);
+
+if(map.name==="BUSAN_PORT"){
+ctx.fillStyle="#172e38";
+ctx.fillRect(0,0,W,H);
+ctx.fillStyle="#405b66";
+ctx.fillRect(0,H-100,W,100);
 }
+
 map.build.forEach(b=>{
-ctx.fillStyle=map.name==="BUSAN PORT"?"#a66c43":"#344b5d";
+ctx.fillStyle=map.name==="BUSAN_PORT"?"#a66c43":"#344b5d";
 ctx.fillRect(...b);
-ctx.strokeStyle=map.color;ctx.lineWidth=2;ctx.strokeRect(...b);
+ctx.strokeStyle=map.color;
+ctx.lineWidth=2;
+ctx.strokeRect(...b);
 });
-let [x,y,w,h]=map.site;
-ctx.fillStyle="#ff465522";ctx.fillRect(x,y,w,h);
-ctx.strokeStyle="#ff5268";ctx.strokeRect(x,y,w,h);
-ctx.fillStyle="#ff6879";ctx.font="bold 24px Arial";
-ctx.fillText("A SITE",x+35,y+30);
-ctx.fillStyle=map.color;ctx.font="bold 18px Arial";
+
+ctx.fillStyle="#ff465522";
+ctx.fillRect(site.x,site.y,site.w,site.h);
+ctx.strokeStyle="#ff5268";
+ctx.lineWidth=3;
+ctx.strokeRect(site.x,site.y,site.w,site.h);
+
+ctx.fillStyle="#ff6879";
+ctx.font="bold 24px Arial";
+ctx.fillText("A SITE",site.x+35,site.y+30);
+
+ctx.fillStyle=map.color;
+ctx.font="bold 18px Arial";
 ctx.fillText(map.name,25,35);
 }
 
 function character(b,color){
 if(!b.alive)return;
-ctx.fillStyle=color;ctx.beginPath();ctx.arc(b.x,b.y,14,0,Math.PI*2);ctx.fill();
-ctx.fillStyle="white";ctx.fillRect(b.x-18,b.y-23,36,4);
-ctx.fillStyle="#40e69a";ctx.fillRect(b.x-18,b.y-23,36*Math.max(0,b.hp/100),4);
+
+ctx.fillStyle=color;
+ctx.beginPath();
+ctx.arc(b.x,b.y,14,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle="white";
+ctx.fillRect(b.x-18,b.y-23,36,4);
+
+ctx.fillStyle="#40e69a";
+ctx.fillRect(b.x-18,b.y-23,36*Math.max(0,b.hp/100),4);
 }
 
 function minimap(){
-let mw=190,mh=120,mx=W-mw-20,my=90;
-ctx.fillStyle="#071321ee";ctx.fillRect(mx,my,mw,mh);
-ctx.strokeStyle=map.color;ctx.strokeRect(mx,my,mw,mh);
-let [x,y,w,h]=map.site;
-ctx.fillStyle="#ff5268";ctx.fillRect(mx+x/W*mw,my+y/H*mh,w/W*mw,h/H*mh);
+let mw=180,mh=115,mx=W-mw-20,my=90;
+
+ctx.fillStyle="#071321ee";
+ctx.fillRect(mx,my,mw,mh);
+ctx.strokeStyle=map.color;
+ctx.strokeRect(mx,my,mw,mh);
+
+ctx.fillStyle="#ff5268";
+ctx.fillRect(mx+site.x/W*mw,my+site.y/H*mh,
+site.w/W*mw,site.h/H*mh);
+
 function dot(b,c){
 if(!b.alive)return;
-ctx.fillStyle=c;ctx.beginPath();
-ctx.arc(mx+b.x/W*mw,my+b.y/H*mh,3,0,Math.PI*2);ctx.fill();
+ctx.fillStyle=c;
+ctx.beginPath();
+ctx.arc(mx+b.x/W*mw,my+b.y/H*mh,3,0,Math.PI*2);
+ctx.fill();
 }
+
 allies.forEach(b=>dot(b,"#40d9e8"));
 enemies.forEach(b=>dot(b,"#ff5268"));
 dot(player,"white");
@@ -255,61 +455,85 @@ dot(player,"white");
 
 function draw(){
 drawMap();
+
 allies.forEach(b=>character(b,"#40d9e8"));
 enemies.forEach(b=>character(b,"#ff5268"));
 character(player,"white");
+
 bullets.forEach(b=>{
 ctx.fillStyle=b.team==="ENEMY"?"#ff5268":"#ffe69b";
-ctx.beginPath();ctx.arc(b.x,b.y,4,0,Math.PI*2);ctx.fill();
+ctx.beginPath();
+ctx.arc(b.x,b.y,4,0,Math.PI*2);
+ctx.fill();
 });
+
 if(planted){
-let [x,y,w,h]=map.site;
-ctx.fillStyle="#ff4655";ctx.fillRect(x+w/2-12,y+h/2-12,24,24);
+ctx.fillStyle="#ff4655";
+ctx.fillRect(site.x+site.w/2-12,site.y+site.h/2-12,24,24);
+ctx.fillStyle="white";
+ctx.font="bold 15px Arial";
+ctx.fillText("SPIKE",site.x+site.w/2-20,site.y+site.h/2-20);
 }
+
 minimap();
 }
 
-function hud(){
+function updateHUD(){
 document.getElementById("health").innerText="HP "+Math.max(0,player.hp);
 document.getElementById("round").innerText=round;
-document.getElementById("scoreA").innerText=scoreA;
-document.getElementById("scoreD").innerText=scoreD;
+document.getElementById("score").innerText=scoreA+" : "+scoreD;
 document.getElementById("mapName").innerText=map.name+" | "+side;
 document.getElementById("notice").innerText=notice;
 }
 
 function loop(now){
 if(!running)return;
-let dt=Math.min((now-last)/1000,.05);last=now;
+
+let dt=Math.min((now-last)/1000,.05);
+last=now;
+
 if(phase==="BUY"){
 buyTime-=dt;
-if(buyTime<=0){phase="FIGHT";notice="전투 시작!";noticeTime=2}
+if(buyTime<=0){
+phase="FIGHT";
+notice="전투 시작!";
 }
+}
+
 if(phase==="FIGHT"){
-movePlayer();
+movePlayer(dt);
 botAI(allies,enemies,"ALLY",dt);
 botAI(enemies,allies,"ENEMY",dt);
 updateBullets(dt);
 objective(dt);
 checkWin();
 }
+
 if(phase==="END"){
 nextTime-=dt;
 if(nextTime<=0){
 round++;
+
 if(round>13||scoreA>=13||scoreD>=13){
-let result=scoreA>scoreD?"공격팀 최종 승리!":scoreD>scoreA?"수비팀 최종 승리!":"무승부!";
-alert(result+"\n공격 "+scoreA+" : "+scoreD+" 수비");
-round=1;scoreA=0;scoreD=0;side="ATTACK";
-}else if(round===6){
+running=false;
+document.getElementById("resultTitle").innerText=
+scoreA>scoreD?"VICTORY":"DEFEAT";
+document.getElementById("resultScore").innerText=
+"공격 "+scoreA+" : "+scoreD+" 수비";
+document.getElementById("result").style.display="flex";
+return;
+}
+
+if(round===6){
 side=side==="ATTACK"?"DEFEND":"ATTACK";
 }
+
 newRound();
 }
 }
-if(noticeTime>0)noticeTime-=dt;
-else if(phase==="FIGHT")notice=planted?"스파이크 폭파까지 "+Math.ceil(spikeTime)+"초":"남은 시간 "+Math.ceil(roundTime)+"초";
-draw();hud();
+
+draw();
+updateHUD();
 requestAnimationFrame(loop);
 }
 
